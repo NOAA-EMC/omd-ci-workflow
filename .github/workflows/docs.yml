@@ -1,303 +1,196 @@
 ---
-# ==============================================================================
-# NOAA/NWS/Office of Modeling and Development (OMD)
-# Automated Sphinx CI Governance Documentation Builder (docs.yml)
-# Release Version: pillar_1_5_ci_1203_0951
-# Canonical Location: https://github.com/NOAA-EMC/omd-ci-workflow
-#
-# Purpose & Security Hardening:
-# 1. Builds and publishes the OMD CI Design & Code Manager Usage Guide
-#    detailing active production Pillar 1 (NCO_Consistency_Bash) and Pillar 5
-#    (NCO_Consistency_Yamllint), while marking all other pillars as
-#    "Under development and working in progress".
-# 2. Enforces read-only GITHUB_TOKEN permissions, 40-char Node 24 SHA-pinned
-#    GitHub Actions, persist-credentials: false, submodules: false, isolated
-#    RUNNER_TEMP Python virtual environment, and central-only pr-ci-approval.
-# ==============================================================================
-
-# Workflow display name in GitHub Actions UI.
 name: docs
 
-# Quote "on" key so YAML 1.1/1.2 truthy validation passes cleanly.
 "on":
   push:
   pull_request:
   workflow_dispatch:
 
-# Enforce read-only GITHUB_TOKEN permissions across the workflow.
 permissions:
   actions: read
   contents: read
 
-# Cancel superseded PR doc builds while allowing branch pushes to finish.
 concurrency:
   group: >-
-    omd-ci-docs-${{ github.workflow }}-${{
-    github.event.pull_request.number || github.ref }}
+    hpc-standard-docs-${{ github.workflow }}-${{
+    github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  RELEASE_VERSION: "pillar_1_5_ci_1203_0951"
   NODE_OPTIONS: "--no-deprecation"
 
 jobs:
   docs:
-    name: build-ci-docs
     runs-on: ubuntu-latest
+    environment: >-
+      ${{ github.repository == 'NOAA-EMC/omd-ci-workflow' &&
+      github.event_name == 'pull_request' && 'pr-ci-approval' || '' }}
     permissions:
       actions: read
       contents: read
-    timeout-minutes: 15
-    # Gate PR runs with pr-ci-approval ONLY inside NOAA-EMC/omd-ci-workflow.
-    environment: ${{ github.repository == 'NOAA-EMC/omd-ci-workflow' && github.event_name == 'pull_request' && 'pr-ci-approval' || '' }}
-
+    timeout-minutes: 20
     steps:
-      # Shallow, credential-less checkout with submodules disabled for safety.
-      - name: Checkout repository (read-only shallow)
+      - name: Checkout repository
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          path: rrfs-workflow
+          path: repo-src
           fetch-depth: 1
           submodules: false
           persist-credentials: false
 
-      # Provision Sphinx inside an isolated RUNNER_TEMP virtual environment.
-      - name: Set up isolated Sphinx environment
+      - name: Set up Python 3.11
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+
+      - name: Install documentation dependencies
         shell: bash
         run: |
           set -euo pipefail
-          venv_dir="${RUNNER_TEMP}/sphinx-venv"
-          python3 -m venv "${venv_dir}"
-          "${venv_dir}/bin/pip" install --quiet --upgrade pip
-          "${venv_dir}/bin/pip" install --quiet sphinx sphinxcontrib-bibtex sphinx-rtd-theme
-          printf '%s\n' "${venv_dir}/bin" >> "${GITHUB_PATH}"
+          python -m pip install --upgrade pip
+          python -m pip install sphinx sphinxcontrib-bibtex sphinx-rtd-theme myst-parser
 
-      # Scaffold minimal Sphinx layout if running in a standalone repo (e.g.,
-      # NOAA-EMC/omd-ci-workflow) and inject updated Pillar 1 & 5 guidance.
-      - name: Inject CI Documentation (pillar_1_5_ci_1203_0951)
+      - name: Prepare guide and documentation theme
         shell: bash
         run: |
           set -euo pipefail
+          cd repo-src
 
-          docs_src="rrfs-workflow/docs/source"
-          mkdir -p "${docs_src}"
+          mkdir -p docs/source/_static
+          cp .github/workflows/docs/README.MD docs/source/ci_guidance.md
 
-          # Scaffold minimal conf.py and index.rst only if absent in repo.
-          if [[ ! -f "${docs_src}/conf.py" ]]; then
-            cat << 'EOF_CONF' > "${docs_src}/conf.py"
-          project = "NOAA/NWS/OMD Shared Consistency CI"
-          author = "NOAA/NWS/Office of Modeling and Development (OMD)"
-          release = "pillar_1_5_ci_1203_0951"
-          extensions = []
+          cat > docs/source/_static/ci_standard.css <<'EOF_CSS'
+          :root {
+            --ci-navy: #0B3D91;
+            --ci-slate: #1E293B;
+            --ci-border: #CBD5E1;
+            --ci-background: #F8FAFC;
+            --ci-pass: #15803D;
+            --ci-warning: #B45309;
+            --ci-fail: #B91C1C;
+            --ci-info: #0369A1;
+          }
+
+          body,
+          .wy-body-for-nav {
+            color: var(--ci-slate);
+            font-family: Inter, "Segoe UI", -apple-system,
+              BlinkMacSystemFont, sans-serif;
+          }
+
+          .rst-content h1,
+          .rst-content h2 {
+            color: var(--ci-navy);
+            border-bottom: 2px solid var(--ci-border);
+            padding-bottom: 0.25rem;
+          }
+
+          .rst-content h3,
+          .rst-content h4 {
+            color: var(--ci-info);
+          }
+
+          code,
+          pre,
+          .rst-content tt,
+          .rst-content code {
+            font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+            font-size: 0.9em;
+          }
+
+          .rst-content pre.literal-block,
+          .rst-content div[class^="highlight"] {
+            background: var(--ci-background);
+            border-left: 4px solid var(--ci-navy);
+            color: var(--ci-slate);
+          }
+
+          .rst-content table.docutils thead th {
+            background: var(--ci-navy);
+            color: #FFFFFF;
+          }
+
+          .rst-content table.docutils td,
+          .rst-content table.docutils th {
+            border-color: var(--ci-border);
+          }
+
+          .rst-content .admonition.note {
+            border-top-color: var(--ci-info);
+          }
+
+          .rst-content .admonition.warning {
+            border-top-color: var(--ci-warning);
+          }
+          EOF_CSS
+
+          if [[ ! -f docs/source/conf.py ]]; then
+            cat > docs/source/conf.py <<'EOF_CONF'
+          project = "HPC Standard Bash CI"
+          author = "NOAA/NWS/OMD"
+          extensions = ["myst_parser"]
+          source_suffix = {".rst": "restructuredtext", ".md": "markdown"}
           html_theme = "sphinx_rtd_theme"
-          master_doc = "index"
+          html_static_path = ["_static"]
+          html_css_files = ["ci_standard.css"]
           EOF_CONF
-            sed -i 's/^          //' "${docs_src}/conf.py"
+          else
+            if ! grep -q "myst_parser" docs/source/conf.py; then
+              printf '\nsource_suffix = {".rst": "restructuredtext", ".md": "markdown"}\nextensions.append("myst_parser")\n' \
+                >> docs/source/conf.py
+            fi
+            if ! grep -q "ci_standard.css" docs/source/conf.py; then
+              printf '\nhtml_static_path = ["_static"]\nhtml_css_files = ["ci_standard.css"]\n' \
+                >> docs/source/conf.py
+            fi
           fi
 
-          if [[ ! -f "${docs_src}/index.rst" ]]; then
-            cat << 'EOF_IDX' > "${docs_src}/index.rst"
-          NOAA/NWS/OMD Shared Consistency CI Documentation
-          ================================================
+          if [[ ! -f docs/source/index.rst ]]; then
+            cat > docs/source/index.rst <<'EOF_IDX'
+          HPC Standard Bash CI Documentation
+          ==================================
 
           .. toctree::
              :maxdepth: 2
 
              ci_guidance
           EOF_IDX
-            sed -i 's/^          //' "${docs_src}/index.rst"
+          else
+            python - <<'PY'
+          from pathlib import Path
+
+          index_path = Path("docs/source/index.rst")
+          lines = index_path.read_text(encoding="utf-8").splitlines()
+          if not any(line.strip() == "ci_guidance" for line in lines):
+              try:
+                  toctree_index = lines.index(".. toctree::")
+              except ValueError as exc:
+                  raise SystemExit("docs/source/index.rst has no toctree") from exc
+
+              insert_index = toctree_index + 1
+              while insert_index < len(lines):
+                  line = lines[insert_index]
+                  if line.strip() and not line.lstrip().startswith(":"):
+                      break
+                  insert_index += 1
+              lines.insert(insert_index, "   ci_guidance")
+              index_path.write_text(
+                  "\n".join(lines) + "\n", encoding="utf-8"
+              )
+          PY
           fi
 
-          # Write ci_guidance.rst detailing ONLY Pillar 1 and Pillar 5, with
-          # all other pillars marked "Under development and working in progress".
-          cat << 'EOF_RST' > "${docs_src}/ci_guidance.rst"
-          ====================================================================
-          NOAA/NWS/Office of Modeling and Development (OMD)
-          CI Design & Code Manager Usage Guide (pillar_1_5_ci_1203_0951)
-          ====================================================================
-
-          These shared GitHub Actions CI pipelines enforce an automated subset
-          of the NCEP Central Operations (NCO) Implementation Standards across
-          NOAA-EMC repositories and customer client branches.
-
-          Central Shared Repository & Governance Model
-          --------------------------------------------------------------------
-          * **Central Location:** All shared Consistency CI workflows and their
-            external Python summary utilities reside centrally in
-            ``https://github.com/NOAA-EMC/omd-ci-workflow`` and are invoked by
-            customer client branches via 40-character commit SHA-pinned
-            ``workflow_call``.
-          * **Best-Effort Local Immutability:** Production workflows enforce
-            ``development_mode_sha_bypass: "NO"``, verify central commit
-            ancestry against the ``NOAA-EMC/omd-ci-workflow`` default branch,
-            sparse-fetch the central Python summary helper into
-            ``${RUNNER_TEMP}/omd-ci-workflow``, and execute it via
-            ``python3 -I`` (isolated mode) so customer branches cannot modify
-            the CI logic or Python helper locally.
-          * **Customer Autonomy on Client Branches:** Shared CIs run inside the
-            customer's own GitHub Actions workflow on their client branch with
-            read-only permissions (``actions: read``, ``contents: read``).
-            Customers run CI checks and approve/merge their own pull requests
-            -- even when CI checks fail -- with **zero dependency** on
-            ``NOAA-EMC/omd-ci-workflow`` or ``LinGan-NOAA``.
-          * **Central Repository Admin Gate:** Developers may fork/clone
-            ``NOAA-EMC/omd-ci-workflow`` and submit pull requests, but PR
-            workflow execution (``pr-ci-approval``) and PR merging on
-            ``NOAA-EMC/omd-ci-workflow`` require manual approval from the
-            repository administrator (``LinGan-NOAA``).
-
-          Untrusted Resource Security Controls
-          --------------------------------------------------------------------
-          1. **Untrusted Exclude Manifest (``exclude_file_list_<Domain>.lst``):**
-             Customers may customize ``.github/workflows/exclude_file_list_*.lst``
-             in their client branch. Because it is customer-editable, the CI
-             treats it strictly as passive untrusted data (``<= 1 MiB``, zero
-             NUL bytes, ``text/*`` MIME, ``set -f`` read loop, **zero code or
-             script execution**). On ``pull_request`` runs, the manifest is
-             fetched from ``trusted_base`` and fails closed if missing.
-             Repository-relative paths and shell-style globs are allowed:
-
-             * **Directory Rule:** ``./<rel_dir>/*`` or ``<rel_dir>/``;
-               these exclude the matched directory subtree.
-             * **Glob Rule:** ``*`` (zero or more characters), ``?`` (one
-               character), and bracket classes such as ``[ab]``, ``[a-z]``,
-               ``[!a]``, or ``[[:digit:]]``. Wildcards match within one path
-               component; ``**`` has no special meaning.
-             * **Exact File Rule:** ``./<rel_path>`` or ``<rel_path>``
-
-             Absolute paths, traversal (``..``), shell operators/expansions,
-             control bytes, and malformed bracket expressions fail closed
-             (``FAIL (invalid_exclude_rule)``). Patterns are never evaluated as
-             shell code.
-
-          2. **Untrusted Target Files & Symlinks:**
-             All checked files and symlinks in the client branch are treated as
-             untrusted resources with **zero execution** of repository code,
-             scripts, hooks, or tool configs:
-
-             * Symlinks are resolved without ``find -L`` via ``realpath -m``
-               and ``realpath -e`` to guarantee strict containment inside
-               ``$GITHUB_WORKSPACE``.
-             * Both regular target files and resolved symlink targets must pass
-               accurate file-type validation (``<= 10 MiB`` size cap, zero NUL
-               bytes, ``file --brief --mime-type`` check, and domain extension
-               or interpreter alignment), failing closed on disguised binaries
-               (``FAIL (invalid_target_filetype)``) or incompatible symlink
-               targets (``FAIL (invalid_symlink_target_type)``).
-
-          Detailed CI Testing Specifications
-          --------------------------------------------------------------------
-          1. Bash Consistency (Pillar 1: ``NCO_Consistency_Bash``)
-          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-          * **Status:** Active Production Release (``pillar_1_5_ci_1203_0951``)
-          * **Canonical Files:**
-            ``.github/workflows/NCO_Consistency_Bash.yml``,
-            ``.github/workflows/exclude_file_list_Bash.lst``, and
-            ``.github/workflows/tools/linter_nco_consistency_bash_summary.py``.
-          * **Checks Executed:** Single-pass passive ``awk`` NCO convention
-            checks -- ``shebang_script`` (``#!/bin/bash``), ``bash_setx``
-            (``set -x`` or ``set -o xtrace``), and ``bash_exitzero`` (prohibits
-            unconditional trailing ``exit 0``) -- paired with 200-file batched
-            ``shellcheck`` ``0.10.0`` (SHA-256 verified, invoked with
-            ``--norc`` and without ``-x`` so untrusted ``.shellcheckrc`` and
-            external ``source`` directives cannot inject config or read host
-            files).
-          * **Target Discovery:** Evaluates ``*.sh``, ``*.bash``, ``jobs/*``,
-            ``scripts/*``, ``dev/jobs/*``, ``dev/scripts/*``, ``config.*``,
-            ``JG*``, ``*.env``, and extensionless files with a shell shebang,
-            while validating regular and symlink target file types and cleanly
-            skipping non-shell scripts (e.g., Python/Perl J-jobs).
-          * **Artifacts & Summary:** Uploads ``ci_artifact_bash`` (inheriting
-            the calling repository's retention policy) containing
-            ``ci_artifact_bash.log``, ``excluded_files_from_list.txt``,
-            ``inline_skipped_directives.txt``, ``shellcheck.checkstyle.xml``,
-            and ``nco_conventions.checkstyle.xml``, and renders a sanitized
-            report (<= 65,000 chars) to ``$GITHUB_STEP_SUMMARY``.
-
-          2. Python Consistency (Pillar 2: ``NCO_Consistency_Python``)
-          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-          Under development and working in progress.
-
-          3. Non-ASCII Source Hygiene (Pillar 3: ``NCO_Consistency_Non_ASCII``)
-          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-          Under development and working in progress.
-
-          4. Implementation Standard (Pillar 4: ``NCO_Consistency_Implementation_Standard``)
-          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-          Under development and working in progress.
-
-          5. Yamllint Consistency (Pillar 5: ``NCO_Consistency_Yamllint``)
-          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-          * **Status:** Active Production Release (``pillar_1_5_ci_1203_0951``)
-          * **Canonical Files:**
-            ``.github/workflows/NCO_Consistency_Yamllint.yml``,
-            ``.github/workflows/exclude_file_list_Yamllint.lst``, and
-            ``.github/workflows/tools/linter_nco_consistency_yamllint_summary.py``.
-          * **Checks Executed:** Pinned ``yamllint`` ``1.38.0`` (installed in
-            an isolated venv from its SHA-256-verified wheel) running a
-            central defect-first ruleset via ``-c ${RUNNER_TEMP}/nco_yamllint_config.yml``
-            (enforcing ``key-duplicates`` including ``<<:`` merge keys,
-            ``truthy`` with ``check-keys: true``, ``octal-values``, ``anchors``,
-            consistent ``indentation``, and Unix ``new-lines`` while disabling
-            cosmetic line-length/blank-line noise and ignoring untrusted
-            workspace ``.yamllint`` files).
-          * **Target Discovery:** Evaluates ``*.yml`` and ``*.yaml`` files,
-            enforcing workspace containment, regular/symlink ``.yml``/``.yaml``
-            target alignment, text/YAML MIME validation, zero NUL bytes, and
-            rejection of disguised binaries or executable script shebangs.
-          * **Artifacts & Summary:** Uploads ``ci_artifact_yamllint``
-            (inheriting the calling repository's retention policy) containing
-            ``ci_artifact_yamllint.log``, ``excluded_files_from_list.txt``,
-            ``inline_skipped_directives.txt``, and ``yamllint.checkstyle.xml``,
-            and renders a sanitized report (<= 65,000 chars) balancing
-            ``NCO.*`` and ``yamllint.*`` findings in ``$GITHUB_STEP_SUMMARY``.
-
-          6. Yamllint Scientific Hierarchical (Pillar 6: ``NCO_Consistency_Yamllint_Scientific_Hierarchical``)
-          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-          Under development and working in progress.
-
-          Skipping & Disabling Checks (Pillar 1 & Pillar 5)
-          --------------------------------------------------------------------
-          1. **Global Skip (Maintainer PR Labels / Trusted Commit Directives):**
-             On pull requests, untrusted PR body text is ignored; repository
-             maintainers may apply PR labels (``ci-override:bash_shellcheck``,
-             ``ci-override:shebang_script``, ``ci-override:bash_setx``,
-             ``ci-override:bash_exitzero``, or ``ci-override:yamllint``). On
-             trusted non-PR branch pushes, ``CI_IGNORE:`` commit tags are
-             honored.
-          2. **Inline File / Line Skip:** Add ``# ci-ignore: <check>``,
-             ``# ci-skip: <check>``, ``# ci-skip: all``,
-             ``# shellcheck disable=SCxxxx`` (Pillar 1), or
-             ``# yamllint disable`` (Pillar 5). Every inline skip is audited in
-             ``inline_skipped_directives.txt`` and triggers an uncollapsed
-             ``Audit Alert`` banner in ``$GITHUB_STEP_SUMMARY``.
-          3. **Repository Manifest Exclusion:** Add reviewed directory
-             (``./dir/*``), file-type (``*.ext`` or ``./dir/*.ext``), or exact
-             file (``./path/file``) entries to ``exclude_file_list_Bash.lst``
-             or ``exclude_file_list_Yamllint.lst`` on the target base branch.
-          EOF_RST
-          sed -i 's/^          //' "${docs_src}/ci_guidance.rst"
-
-          if [[ -f "${docs_src}/index.rst" ]]; then
-            if ! grep -q "ci_guidance" "${docs_src}/index.rst"; then
-              sed -i '/.. toctree::/a \   ci_guidance' "${docs_src}/index.rst"
-            fi
-          fi
-
-      # Build Sphinx HTML output cleanly.
       - name: Build Sphinx HTML documentation
         shell: bash
         run: |
           set -euo pipefail
-          cd rrfs-workflow/docs
-          sphinx-build -b html source build
+          sphinx-build -b html repo-src/docs/source repo-src/docs/build/html
 
-      # Upload built HTML documentation (inherits repository retention policy).
       - name: Upload documentation artifact
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: ci-documentation-html
-          path: rrfs-workflow/docs/build
+          name: hpc-standard-ci-docs
+          path: repo-src/docs/build/html
           if-no-files-found: error
           include-hidden-files: false
