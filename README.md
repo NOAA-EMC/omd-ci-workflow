@@ -14,7 +14,6 @@ Code Manager: Lin Gan
 
 ## To use the shared CI
 * Create CI hpc_standard_bash.yml with the following contain in your .github/workflows location and run action CI.
-{% raw %}
 ```yaml
 ---
 name: hpc_standard_bash
@@ -41,11 +40,3 @@ jobs:
       workspace_artifact_dir: ""
       timeout_minutes: 30
 ```
-{% endraw %}
-      contents: read
-    with:
-      exclude_file: ".github/workflows/exclude_file_hpc_standard_bash.lst"
-      source_path: "SCRIPTDIR:ush:ush/bash_utils:dev/ush"
-      artifact_name: "ci_artifact_bash"
-      workspace_artifact_dir: ""
-      timeout_minutes: 30
