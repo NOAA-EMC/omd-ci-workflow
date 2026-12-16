@@ -14,6 +14,8 @@ Code Manager: Lin Gan
 
 ## To use the shared CI
 * Create CI hpc_standard_bash.yml with the following contain in your .github/workflows location and run action CI.
+{% raw %}
+```yaml
 ---
 name: hpc_standard_bash
 
@@ -31,6 +33,15 @@ jobs:
     uses: NOAA-EMC/omd-ci-workflow/.github/workflows/hpc_standard_bash.yml@cc86c0f6bf02bf6b6ef957d51ab566398743ba9d
     permissions:
       actions: read
+      contents: read
+    with:
+      exclude_file: ".github/workflows/exclude_file_hpc_standard_bash.lst"
+      source_path: "SCRIPTDIR:ush:ush/bash_utils:dev/ush"
+      artifact_name: "ci_artifact_bash"
+      workspace_artifact_dir: ""
+      timeout_minutes: 30
+```
+{% endraw %}
       contents: read
     with:
       exclude_file: ".github/workflows/exclude_file_hpc_standard_bash.lst"
